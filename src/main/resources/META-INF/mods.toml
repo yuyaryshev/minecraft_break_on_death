@@ -1,0 +1,32 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="break_on_death2"
+version="${file.jarVersion}"
+displayName="Break On Death 2"
+description='''
+Clamp durability (damage) of corpse items on spawn, excluding the main inventory.
+'''
+
+[[dependencies.break_on_death2]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.break_on_death2]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.break_on_death2]]
+modId="corpse"
+mandatory=true
+versionRange="[1.0.23,)"
+ordering="NONE"
+side="BOTH"
