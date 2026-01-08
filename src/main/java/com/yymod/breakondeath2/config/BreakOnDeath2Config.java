@@ -13,7 +13,7 @@ public class BreakOnDeath2Config {
         BUILDER.push("general");
         MIN_DURABILITY = BUILDER
                 .comment("Minimum Damage value applied to corpse items (higher damage means lower durability).")
-                .defineInRange("minDurability", 10, 0, 1_000_000);
+                .defineInRange("minDurability", 50, 0, 1_000_000);
         DEBUG_LOGGING = BUILDER
                 .comment("Enable verbose logging for corpse processing.")
                 .define("debugLogging", false);
