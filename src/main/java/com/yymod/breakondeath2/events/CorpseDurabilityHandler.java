@@ -2,6 +2,10 @@ package com.yymod.breakondeath2.events;
 
 import com.yymod.breakondeath2.BreakOnDeath2Mod;
 import com.yymod.breakondeath2.config.BreakOnDeath2Config;
+import com.yymod.breakondeath2.data.BreakOnDeath2SavedData;
+import com.yymod.breakondeath2.data.PlayerItems;
+import com.yymod.breakondeath2.gamerule.BreakOnDeath2Gamerules;
+import com.yymod.breakondeath2.util.BreakOnDeath2ItemUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -9,6 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -17,6 +22,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = BreakOnDeath2Mod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -84,6 +91,16 @@ public class CorpseDurabilityHandler {
     }
 
     private static boolean processCorpse(Entity entity, String reason) {
+        if (!(entity.level() instanceof ServerLevel level)) {
+            return true;
+        }
+        if (!level.getGameRules().getBoolean(BreakOnDeath2Gamerules.BREAK_ON_DEATH)) {
+            if (BreakOnDeath2Config.DEBUG_LOGGING.get()) {
+                BreakOnDeath2Mod.LOGGER.info("[BreakOnDeath2] Gamerule disabled, skipping corpse {}", entity.getUUID());
+            }
+            return true;
+        }
+
         CompoundTag death = findDeathTag(entity);
         if (death == null) {
             if (BreakOnDeath2Config.DEBUG_LOGGING.get()) {
@@ -92,7 +109,8 @@ public class CorpseDurabilityHandler {
             return false;
         }
 
-        boolean changed = clampItemsInDeathTag(death);
+        UUID playerId = getPlayerId(death);
+        boolean changed = clampItemsInDeathTag(level, death, playerId);
         if (changed) {
             applyDeathTag(entity, death);
         }
@@ -127,11 +145,33 @@ public class CorpseDurabilityHandler {
         return null;
     }
 
-    private static boolean clampItemsInDeathTag(CompoundTag death) {
+    private static UUID getPlayerId(CompoundTag death) {
+        if (death.contains("PlayerUuid", Tag.TAG_INT_ARRAY)) {
+            int[] data = death.getIntArray("PlayerUuid");
+            if (data.length == 4) {
+                return new UUID(
+                        ((long) data[0] << 32) | (data[1] & 0xffffffffL),
+                        ((long) data[2] << 32) | (data[3] & 0xffffffffL)
+                );
+            }
+        }
+        return null;
+    }
+
+    private static boolean clampItemsInDeathTag(ServerLevel level, CompoundTag death, UUID playerId) {
         boolean changed = false;
         int minDurability = BreakOnDeath2Config.MIN_DURABILITY.get();
         if (minDurability < 0) {
             minDurability = 0;
+        }
+
+        BreakOnDeath2SavedData savedData = null;
+        PlayerItems playerItems = null;
+        Map<String, CompoundTag> lastDeathItems = null;
+        if (playerId != null) {
+            savedData = BreakOnDeath2SavedData.get(level);
+            playerItems = savedData.getPlayerItems(playerId);
+            lastDeathItems = new LinkedHashMap<>();
         }
 
         if (BreakOnDeath2Config.DEBUG_LOGGING.get()) {
@@ -224,6 +264,13 @@ public class CorpseDurabilityHandler {
                     if (newDamage != damage) {
                         tag.putInt("Damage", newDamage);
                         changed = true;
+                        if (lastDeathItems != null && playerItems != null) {
+                            String trackingId = BreakOnDeath2ItemUtil.getOrCreateTrackingId(item);
+                            CompoundTag stackTag = ItemStack.of(item).save(new CompoundTag());
+                            playerItems.unrepaired().put(trackingId, stackTag);
+                            lastDeathItems.put(trackingId, stackTag);
+                            savedData.setDirtySafe();
+                        }
                         if (BreakOnDeath2Config.DEBUG_LOGGING.get()) {
                             BreakOnDeath2Mod.LOGGER.info(
                                     "[BreakOnDeath2] Clamp {} in {} from {} to {} (max={}, minDurability={})",
@@ -233,6 +280,11 @@ public class CorpseDurabilityHandler {
                     }
                 }
             }
+        }
+
+        if (playerItems != null && lastDeathItems != null) {
+            playerItems.setLastDeath(lastDeathItems.entrySet());
+            savedData.setDirtySafe();
         }
 
         return changed;
